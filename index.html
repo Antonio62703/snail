@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Field Snail Invasion</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Courier New', monospace;
+            background: #87CEEB;
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            image-rendering: pixelated;
+            image-rendering: -moz-crisp-edges;
+            image-rendering: crisp-edges;
+        }
+
+        .map-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            background: #6fb356;
+            overflow: hidden;
+        }
+
+        .terrain-layer {
+            position: absolute;
+            inset: 0;
+            image-rendering: pixelated;
+        }
+
+        .ecosystem-area {
+            position: absolute;
+            border: 4px solid #333;
+            cursor: pointer;
+            transition: all 0.2s;
+            overflow: hidden;
+        }
+
+        .ecosystem-area:hover {
+            border-color: #e74c3c;
+            z-index: 10;
+        }
+
+        .ecosystem-area.drag-over {
+            border-color: #e74c3c;
+            box-shadow: inset 0 0 0 4px rgba(231, 76, 60, 0.5);
+        }
+
+        .ecosystem-area.infected {
+            border-color: #c0392b;
+        }
+
+        /* Rice Paddy 1 - Top left */
+        .area-paddy-1 {
+            top: 80px;
+            left: 50px;
+            width: 280px;
+            height: 220px;
+        }
+
+        /* Rice Paddy 2 - Bottom right */
+        .area-paddy-2 {
+            bottom: 80px;
+            right: 80px;
+            width: 300px;
+            height: 240px;
+        }
+
+        /* Area 3: Crop field - middle */
+        .area-crops {
+            top: 150px;
+            right: 200px;
+            width: 250px;
+            height: 200px;
+        }
+
+        .area-label {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 5px 10px;
+            font-size: 14px;
+            font-weight: bold;
+            border: 2px solid #000;
+            z-index: 5;
+        }
+
+        .ecosystem-content {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .water-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 1;
+        }
+
+        .rice-layer {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, 16px);
+            gap: 0;
+            padding: 40px 10px 10px 10px;
+        }
+
+        .rice-pixel {
+            width: 16px;
+            height: 16px;
+            image-rendering: pixelated;
+            transition: opacity 0.3s;
+        }
+
+        .rice-pixel.deteriorating {
+            animation: pixelFade 0.5s forwards;
+        }
+
+        @keyframes pixelFade {
+            0% { 
+                opacity: 1; 
+                filter: brightness(1) saturate(1);
+            }
+            50% { 
+                opacity: 0.7; 
+                filter: brightness(0.7) saturate(0.5) hue-rotate(-30deg);
+            }
+            100% { 
+                opacity: 0;
+                filter: brightness(0.3) saturate(0);
+            }
+        }
+
+        .creature {
+            position: absolute;
+            width: 32px;
+            height: 32px;
+            image-rendering: pixelated;
+            pointer-events: none;
+        }
+
+        .creature.swimming {
+            animation: swim 4s infinite ease-in-out;
+        }
+
+        @keyframes swim {
+            0%, 100% { transform: translate(0, 0); }
+            25% { transform: translate(20px, -10px); }
+            50% { transform: translate(40px, 5px); }
+            75% { transform: translate(20px, 10px); }
+        }
+
+        .creature.dead {
+            animation: none !important;
+            transform: rotate(180deg) !important;
+            filter: grayscale(1) brightness(0.5);
+            opacity: 0;
+        }
+
+        .creature.dead.visible {
+            animation: fadeInDead 1s forwards;
+        }
+
+        .snail {
+            width: 48px;
+            height: 48px;
+            position: absolute;
+            cursor: grab;
+            z-index: 100;
+            image-rendering: pixelated;
+            user-select: none;
+        }
+
+        .snail:active {
+            cursor: grabbing;
+        }
+
+        .snail:hover {
+            transform: scale(1.2);
+        }
+
+        .snail.dragging {
+            opacity: 0.8;
+            transform: scale(1.3);
+            z-index: 1000;
+            cursor: grabbing;
+        }
+
+        .snail-trail {
+            position: absolute;
+            width: 4px;
+            height: 4px;
+            background: rgba(139, 115, 85, 0.5);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 99;
+        }
+
+        .status-panel {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            color: #00ff00;
+            padding: 15px;
+            border: 4px solid #333;
+            font-size: 14px;
+            min-width: 200px;
+            box-shadow: 6px 6px 0 rgba(0,0,0,0.3);
+        }
+
+        .status-item {
+            margin: 5px 0;
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .arrows {
+            position: absolute;
+            pointer-events: none;
+        }
+
+        .arrow {
+            position: absolute;
+            width: 0;
+            height: 0;
+            border-left: 15px solid transparent;
+            border-right: 15px solid transparent;
+            border-top: 25px solid #2c3e50;
+        }
+
+        .arrow-label {
+            position: absolute;
+            background: #2c3e50;
+            color: white;
+            padding: 5px 10px;
+            font-size: 12px;
+            font-weight: bold;
+            border: 2px solid #000;
+        }
+    </style>
+</head>
+<body>
+    <div class="map-container" id="mapContainer">
+        <!-- Status Panel -->
+        <div class="status-panel">
+            <div style="margin-bottom: 10px; border-bottom: 2px solid #00ff00; padding-bottom: 5px;">ECOSYSTEM STATUS</div>
+            <div class="status-item">
+                <span>Paddy 1:</span>
+                <span id="status-paddy-1">HEALTHY</span>
+            </div>
+            <div class="status-item">
+                <span>Paddy 2:</span>
+                <span id="status-paddy-2">HEALTHY</span>
+            </div>
+            <div class="status-item">
+                <span>Crops:</span>
+                <span id="status-crops">HEALTHY</span>
+            </div>
+        </div>
+
+        <!-- Draggable Snails -->
+        <div class="snail" id="snail1" style="top: 20px; left: 400px;"></div>
+        <div class="snail" id="snail2" style="bottom: 20px; left: 200px;"></div>
+        <div class="snail" id="snail3" style="top: 350px; left: 650px;"></div>
+
+        <!-- Area 1: Rice Paddy with fish -->
+        <div class="ecosystem-area area-paddy-1" data-area="paddy-1">
+            <div class="area-label">RICE PADDY 1</div>
+            <div class="ecosystem-content"></div>
+        </div>
+
+        <!-- Area 2: Rice Paddy with shrimp -->
+        <div class="ecosystem-area area-paddy-2" data-area="paddy-2">
+            <div class="area-label">RICE PADDY 2</div>
+            <div class="ecosystem-content"></div>
+        </div>
+
+        <!-- Area 3: Crop field -->
+        <div class="ecosystem-area area-crops" data-area="crops">
+            <div class="area-label">AGRICULTURAL AREA</div>
+            <div class="ecosystem-content"></div>
+        </div>
+
+        <!-- Arrows showing spread -->
+        <div class="arrows">
+            <div class="arrow" style="top: 280px; left: 220px; transform: rotate(135deg);"></div>
+            <div class="arrow-label" style="top: 310px; left: 180px;">Migration</div>
+            
+            <div class="arrow" style="top: 250px; right: 380px; transform: rotate(45deg);"></div>
+            <div class="arrow-label" style="top: 280px; right: 330px;">Spread</div>
+        </div>
+    </div>
+
+    <script>
+        // Pixel art drawing functions
+        function createPixelCanvas(width, height, drawFunc) {
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            ctx.imageSmoothingEnabled = false;
+            drawFunc(ctx);
+            return canvas.toDataURL();
+        }
+
+        function drawPixel(ctx, x, y, color, size = 1) {
+            ctx.fillStyle = color;
+            ctx.fillRect(x * size, y * size, size, size);
+        }
+
+        // Draw pixelated terrain background
+        function drawTerrain(ctx) {
+            const width = 900;
+            const height = 600;
+            
+            // Base grass
+            ctx.fillStyle = '#6fb356';
+            ctx.fillRect(0, 0, width, height);
+            
+            // Add texture with random darker pixels
+            for (let i = 0; i < 200; i++) {
+                const x = Math.random() * width;
+                const y = Math.random() * height;
+                ctx.fillStyle = Math.random() > 0.5 ? '#5fa046' : '#7fc366';
+                ctx.fillRect(Math.floor(x / 4) * 4, Math.floor(y / 4) * 4, 4, 4);
+            }
+        }
+
+        // Draw water tile for rice paddy
+        function drawWaterTile(ctx) {
+            const size = 2;
+            const pixels = [
+                [1,1,2,1,1,2,1,1],
+                [1,2,2,1,1,1,2,1],
+                [2,2,1,1,1,1,1,2],
+                [1,1,1,2,2,1,1,1],
+                [1,1,1,1,1,2,1,1],
+                [1,2,1,1,1,2,2,1],
+                [2,2,2,1,1,1,1,2],
+                [1,1,1,2,2,1,1,1]
+            ];
+            
+            const colors = {
+                1: '#4a90a4',
+                2: '#5aa0b4'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    drawPixel(ctx, x, y, colors[pixel], size);
+                });
+            });
+        }
+
+        // Draw rice plant
+        function drawRice(ctx) {
+            const size = 2;
+            const pixels = [
+                [0,0,0,2,0,0,0,0],
+                [0,0,2,2,2,0,0,0],
+                [0,2,2,2,2,2,0,0],
+                [2,2,2,2,2,2,2,0],
+                [0,2,2,2,2,2,0,0],
+                [0,0,2,3,2,0,0,0],
+                [0,0,0,3,0,0,0,0],
+                [0,0,0,3,0,0,0,0]
+            ];
+
+            const colors = {
+                0: 'transparent',
+                2: '#7cb342',
+                3: '#558b2f'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    if (pixel !== 0) {
+                        drawPixel(ctx, x, y, colors[pixel], size);
+                    }
+                });
+            });
+        }
+
+        // Draw snail sprite
+        function drawSnail(ctx) {
+            const size = 3;
+            const pixels = [
+                [0,0,0,0,1,1,1,1,0,0,0,0],
+                [0,0,1,1,2,2,2,2,1,1,0,0],
+                [0,1,2,2,2,3,3,2,2,2,1,0],
+                [1,2,2,3,3,3,3,3,3,2,2,1],
+                [1,2,3,3,4,4,3,3,4,4,2,1],
+                [1,2,3,3,4,4,3,3,4,4,2,1],
+                [1,2,3,3,3,3,3,3,3,3,2,1],
+                [1,2,2,3,3,3,3,3,3,2,2,1],
+                [0,1,2,2,2,2,2,2,2,2,1,0],
+                [0,0,1,1,2,2,2,2,1,1,0,0],
+                [0,0,0,1,1,1,1,1,1,0,0,0],
+                [0,0,0,0,1,1,1,1,0,0,0,0]
+            ];
+            
+            const colors = {
+                0: 'transparent',
+                1: '#3d2817',
+                2: '#8b6f47',
+                3: '#b8956a',
+                4: '#2c1810'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    if (pixel !== 0) {
+                        drawPixel(ctx, x, y, colors[pixel], size);
+                    }
+                });
+            });
+        }
+
+        // Draw plant sprite
+        function drawPlant(ctx, type = 'grass') {
+            const size = 2;
+            const grassPixels = [
+                [0,0,0,2,0,0,0],
+                [0,0,2,2,2,0,0],
+                [0,2,2,2,2,2,0],
+                [0,2,2,2,2,2,0],
+                [2,2,2,2,2,2,2],
+                [0,2,2,2,2,2,0],
+                [0,0,2,3,2,0,0],
+                [0,0,0,3,0,0,0]
+            ];
+
+            const cropPixels = [
+                [0,0,1,1,1,0,0],
+                [0,1,1,1,1,1,0],
+                [1,1,1,1,1,1,1],
+                [0,1,1,1,1,1,0],
+                [0,0,1,1,1,0,0],
+                [0,0,0,3,0,0,0],
+                [0,0,0,3,0,0,0],
+                [0,0,0,3,0,0,0]
+            ];
+
+            const pixels = type === 'crop' ? cropPixels : grassPixels;
+            const colors = {
+                0: 'transparent',
+                1: '#d4af37',
+                2: '#4caf50',
+                3: '#2e7d32'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    if (pixel !== 0) {
+                        drawPixel(ctx, x, y, colors[pixel], size);
+                    }
+                });
+            });
+        }
+
+        // Draw fish sprite
+        function drawFish(ctx) {
+            const size = 2;
+            const pixels = [
+                [0,0,0,1,1,0,0,0],
+                [0,0,1,2,2,1,0,1],
+                [0,1,2,2,2,2,1,1],
+                [1,2,2,3,2,2,2,1],
+                [0,1,2,2,2,2,1,1],
+                [0,0,1,2,2,1,0,1],
+                [0,0,0,1,1,0,0,0]
+            ];
+            
+            const colors = {
+                0: 'transparent',
+                1: '#1565c0',
+                2: '#42a5f5',
+                3: '#000000'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    if (pixel !== 0) {
+                        drawPixel(ctx, x, y, colors[pixel], size);
+                    }
+                });
+            });
+        }
+
+        // Draw shrimp sprite
+        function drawShrimp(ctx) {
+            const size = 2;
+            const pixels = [
+                [0,0,0,1,1,0,0,0],
+                [0,0,1,2,2,1,1,0],
+                [0,1,2,2,2,2,1,0],
+                [1,2,2,2,2,2,1,0],
+                [0,1,2,2,2,1,0,0],
+                [0,0,1,2,1,0,1,1],
+                [0,0,0,1,0,0,0,1]
+            ];
+            
+            const colors = {
+                0: 'transparent',
+                1: '#d84315',
+                2: '#ff7043'
+            };
+            
+            pixels.forEach((row, y) => {
+                row.forEach((pixel, x) => {
+                    if (pixel !== 0) {
+                        drawPixel(ctx, x, y, colors[pixel], size);
+                    }
+                });
+            });
+        }
+
+        // Generate sprites
+        const terrainSprite = createPixelCanvas(900, 600, drawTerrain);
+        const snailSprite = createPixelCanvas(48, 48, drawSnail);
+        const waterTileSprite = createPixelCanvas(16, 16, drawWaterTile);
+        const riceSprite = createPixelCanvas(16, 16, drawRice);
+        const grassSprite = createPixelCanvas(32, 32, (ctx) => drawPlant(ctx, 'grass'));
+        const cropSprite = createPixelCanvas(32, 32, (ctx) => drawPlant(ctx, 'crop'));
+        const fishSprite = createPixelCanvas(40, 40, drawFish);
+        const shrimpSprite = createPixelCanvas(40, 40, drawShrimp);
+
+        // Set terrain background
+        document.getElementById('mapContainer').style.backgroundImage = `url(${terrainSprite})`;
+        document.getElementById('mapContainer').style.backgroundSize = 'cover';
+
+        // Apply sprites to snails
+        document.querySelectorAll('.snail').forEach(snail => {
+            snail.style.backgroundImage = `url(${snailSprite})`;
+            snail.style.backgroundSize = 'contain';
+            snail.innerHTML = '';
+        });
+
+        // Create rice paddy with water background and rice plants
+        function createRicePaddy(areaId, creatureSprite, creatureCount) {
+            const area = document.querySelector(`[data-area="${areaId}"]`);
+            const content = area.querySelector('.ecosystem-content');
+            
+            // Water background layer
+            const waterLayer = document.createElement('div');
+            waterLayer.className = 'water-layer';
+            waterLayer.style.backgroundImage = `url(${waterTileSprite})`;
+            waterLayer.style.backgroundRepeat = 'repeat';
+            waterLayer.style.backgroundSize = '16px 16px';
+            content.appendChild(waterLayer);
+            
+            // Rice plant layer
+            const riceLayer = document.createElement('div');
+            riceLayer.className = 'rice-layer';
+            riceLayer.id = `rice-${areaId}`;
+            
+            // Calculate grid size
+            const areaWidth = area.offsetWidth;
+            const areaHeight = area.offsetHeight - 40; // Account for label
+            const columns = Math.floor(areaWidth / 16);
+            const rows = Math.floor(areaHeight / 16);
+            
+            // Create rice pixels
+            for (let i = 0; i < columns * rows; i++) {
+                const ricePixel = document.createElement('div');
+                ricePixel.className = 'rice-pixel';
+                ricePixel.style.backgroundImage = `url(${riceSprite})`;
+                ricePixel.style.backgroundSize = 'contain';
+                ricePixel.dataset.index = i;
+                riceLayer.appendChild(ricePixel);
+            }
+            content.appendChild(riceLayer);
+            
+            // Swimming creatures
+            for (let i = 0; i < creatureCount; i++) {
+                const creature = document.createElement('div');
+                creature.className = 'creature swimming alive';
+                creature.style.backgroundImage = `url(${creatureSprite})`;
+                creature.style.backgroundSize = 'contain';
+                creature.style.left = (Math.random() * (areaWidth - 50)) + 'px';
+                creature.style.top = (Math.random() * (areaHeight - 50) + 40) + 'px';
+                creature.style.animationDelay = (Math.random() * 2) + 's';
+                creature.style.zIndex = 3;
+                content.appendChild(creature);
+            }
+        }
+
+        // Create crop field
+        function createCropField(areaId) {
+            const area = document.querySelector(`[data-area="${areaId}"]`);
+            const content = area.querySelector('.ecosystem-content');
+            
+            const riceLayer = document.createElement('div');
+            riceLayer.className = 'rice-layer';
+            riceLayer.id = `rice-${areaId}`;
+            riceLayer.style.display = 'flex';
+            riceLayer.style.flexWrap = 'wrap';
+            riceLayer.style.gap = '8px';
+            
+            for (let i = 0; i < 20; i++) {
+                const crop = document.createElement('div');
+                crop.className = 'rice-pixel';
+                crop.style.width = '32px';
+                crop.style.height = '32px';
+                crop.style.backgroundImage = `url(${cropSprite})`;
+                crop.style.backgroundSize = 'contain';
+                crop.dataset.index = i;
+                riceLayer.appendChild(crop);
+            }
+            content.appendChild(riceLayer);
+        }
+
+        // Initialize all areas
+        createRicePaddy('paddy-1', fishSprite, 5);
+        createRicePaddy('paddy-2', shrimpSprite, 5);
+        createCropField('crops');
+
+        let draggedSnail = null;
+        const infectedAreas = new Set();
+        let isDragging = false;
+        let currentX, currentY;
+        let initialX, initialY;
+        let xOffset = 0;
+        let yOffset = 0;
+        const activeInfections = new Map(); // Track active infections per snail-area pair
+        const healingIntervals = new Map(); // Track healing intervals
+
+        // Start checking snail positions immediately
+        checkAllSnailPositions();
+
+        // Snail trail effect
+        function createTrail(x, y) {
+            const trail = document.createElement('div');
+            trail.className = 'snail-trail';
+            trail.style.left = x + 'px';
+            trail.style.top = y + 'px';
+            document.getElementById('mapContainer').appendChild(trail);
+            
+            setTimeout(() => trail.remove(), 1000);
+        }
+
+        // Mouse-based dragging for snails
+        const snails = document.querySelectorAll('.snail');
+        
+        snails.forEach(snail => {
+            snail.addEventListener('mousedown', dragStart);
+        });
+
+        function dragStart(e) {
+            const snail = e.target.closest('.snail');
+            if (!snail) return;
+            
+            draggedSnail = snail;
+            isDragging = true;
+            
+            const rect = snail.getBoundingClientRect();
+            initialX = e.clientX - rect.left;
+            initialY = e.clientY - rect.top;
+            
+            snail.classList.add('dragging');
+        }
+
+        document.addEventListener('mousemove', drag);
+        
+        function drag(e) {
+            if (!isDragging || !draggedSnail) return;
+            
+            e.preventDefault();
+            
+            currentX = e.clientX - initialX;
+            currentY = e.clientY - initialY;
+            
+            draggedSnail.style.left = currentX + 'px';
+            draggedSnail.style.top = currentY + 'px';
+            
+            // Create trail
+            if (Math.random() > 0.7) {
+                createTrail(currentX, currentY);
+            }
+            
+            // Check if snail is over any area
+            checkInfection();
+        }
+
+        document.addEventListener('mouseup', dragEnd);
+        
+        function dragEnd(e) {
+            if (!isDragging || !draggedSnail) return;
+            
+            isDragging = false;
+            draggedSnail.classList.remove('dragging');
+            
+            draggedSnail = null;
+            
+            // Immediately check all snail positions after drag ends
+            checkAllSnailPositions();
+        }
+
+        // Continuously check if snails are over areas (even when not dragging)
+        setInterval(() => {
+            checkAllSnailPositions();
+        }, 100);
+
+        function checkAllSnailPositions() {
+            const areas = document.querySelectorAll('.ecosystem-area');
+            const snails = document.querySelectorAll('.snail');
+            const areasWithSnails = new Set();
+            
+            snails.forEach(snail => {
+                const snailRect = snail.getBoundingClientRect();
+                const snailCenterX = snailRect.left + snailRect.width / 2;
+                const snailCenterY = snailRect.top + snailRect.height / 2;
+                
+                areas.forEach(area => {
+                    const areaRect = area.getBoundingClientRect();
+                    const areaId = area.dataset.area;
+                    
+                    // Check if snail center is inside area
+                    if (snailCenterX >= areaRect.left && 
+                        snailCenterX <= areaRect.right &&
+                        snailCenterY >= areaRect.top && 
+                        snailCenterY <= areaRect.bottom) {
+                        
+                        areasWithSnails.add(areaId);
+                        area.classList.add('drag-over');
+                        
+                        // Start infection if not already started for this snail-area combo
+                        const infectionKey = `${snail.id}-${areaId}`;
+                        if (!activeInfections.has(infectionKey)) {
+                            startInfection(area, areaId, infectionKey);
+                        }
+                        
+                        // Stop healing for this area
+                        if (healingIntervals.has(areaId)) {
+                            clearInterval(healingIntervals.get(areaId));
+                            healingIntervals.delete(areaId);
+                        }
+                    }
+                });
+            });
+            
+            // Start healing for areas without snails
+            areas.forEach(area => {
+                const areaId = area.dataset.area;
+                if (!areasWithSnails.has(areaId)) {
+                    area.classList.remove('drag-over');
+                    
+                    // Stop all infections for this area
+                    activeInfections.forEach((interval, key) => {
+                        if (key.endsWith('-' + areaId)) {
+                            clearInterval(interval);
+                            activeInfections.delete(key);
+                        }
+                    });
+                    
+                    // Start healing if not already healing and area is damaged
+                    if (!healingIntervals.has(areaId) && !infectedAreas.has(areaId)) {
+                        startHealing(area, areaId);
+                    }
+                }
+            });
+        }
+
+        function checkInfection() {
+            if (!draggedSnail) return;
+            
+            const snailRect = draggedSnail.getBoundingClientRect();
+            const snailCenterX = snailRect.left + snailRect.width / 2;
+            const snailCenterY = snailRect.top + snailRect.height / 2;
+            
+            const areas = document.querySelectorAll('.ecosystem-area');
+            
+            areas.forEach(area => {
+                const areaRect = area.getBoundingClientRect();
+                const areaId = area.dataset.area;
+                
+                // Check if snail center is inside area
+                if (snailCenterX >= areaRect.left && 
+                    snailCenterX <= areaRect.right &&
+                    snailCenterY >= areaRect.top && 
+                    snailCenterY <= areaRect.bottom) {
+                    
+                    area.classList.add('drag-over');
+                    
+                    // Start infection if not already started for this snail-area combo
+                    const infectionKey = `${draggedSnail.id}-${areaId}`;
+                    if (!activeInfections.has(infectionKey)) {
+                        startInfection(area, areaId, infectionKey);
+                    }
+                    
+                    // Stop healing for this area
+                    if (healingIntervals.has(areaId)) {
+                        clearInterval(healingIntervals.get(areaId));
+                        healingIntervals.delete(areaId);
+                    }
+                } else {
+                    area.classList.remove('drag-over');
+                }
+            });
+        }
+
+        function startHealing(area, areaId) {
+            const riceLayer = document.getElementById(`rice-${areaId}`);
+            const statusEl = document.getElementById('status-' + areaId);
+            
+            // Get all deteriorated pixels
+            const deterioratedPixels = Array.from(riceLayer.querySelectorAll('.rice-pixel.deteriorating'));
+            
+            if (deterioratedPixels.length === 0) return; // Nothing to heal
+            
+            statusEl.textContent = 'HEALING';
+            statusEl.style.color = '#00ff00';
+            
+            let healedCount = 0;
+            const shuffledPixels = deterioratedPixels.sort(() => Math.random() - 0.5);
+            
+            const healInterval = setInterval(() => {
+                if (healedCount >= shuffledPixels.length) {
+                    clearInterval(healInterval);
+                    healingIntervals.delete(areaId);
+                    
+                    // All healed - revive creatures
+                    const deadCreatures = area.querySelectorAll('.creature.dead');
+                    deadCreatures.forEach((creature, index) => {
+                        setTimeout(() => {
+                            creature.classList.remove('dead', 'visible');
+                            creature.classList.add('swimming', 'alive');
+                        }, index * 200);
+                    });
+                    
+                    statusEl.textContent = 'HEALTHY';
+                    statusEl.style.color = '#00ff00';
+                    area.classList.remove('infected');
+                    return;
+                }
+                
+                // Heal next batch of pixels
+                const batchSize = 5;
+                for (let i = 0; i < batchSize && healedCount < shuffledPixels.length; i++) {
+                    const pixel = shuffledPixels[healedCount];
+                    pixel.classList.remove('deteriorating');
+                    pixel.style.opacity = '1';
+                    pixel.style.filter = 'none';
+                    healedCount++;
+                }
+            }, 80);
+            
+            healingIntervals.set(areaId, healInterval);
+        }
+
+        function startInfection(area, areaId, infectionKey) {
+            area.classList.add('infected');
+            
+            const riceLayer = document.getElementById(`rice-${areaId}`);
+            const statusEl = document.getElementById('status-' + areaId);
+
+            statusEl.textContent = 'INFECTED';
+            statusEl.style.color = '#ff6600';
+
+            // Get all rice pixels that haven't been deteriorated yet
+            const ricePixels = Array.from(riceLayer.querySelectorAll('.rice-pixel:not(.deteriorating)'));
+            let deterioratedCount = 0;
+            
+            // Deteriorate pixels one by one in random order
+            const shuffledPixels = ricePixels.sort(() => Math.random() - 0.5);
+            
+            const deteriorateInterval = setInterval(() => {
+                // Check if infection was stopped
+                if (!activeInfections.has(infectionKey)) {
+                    clearInterval(deteriorateInterval);
+                    return;
+                }
+                
+                if (deterioratedCount >= shuffledPixels.length) {
+                    clearInterval(deteriorateInterval);
+                    activeInfections.delete(infectionKey);
+                    
+                    // Mark as fully infected
+                    infectedAreas.add(areaId);
+                    
+                    // All rice gone - kill creatures
+                    const creatures = area.querySelectorAll('.creature.alive');
+                    creatures.forEach((creature, index) => {
+                        setTimeout(() => {
+                            creature.classList.remove('swimming', 'alive');
+                            creature.classList.add('dead');
+                            setTimeout(() => {
+                                creature.classList.add('visible');
+                            }, 50);
+                        }, index * 200);
+                    });
+                    
+                    statusEl.textContent = 'DESTROYED';
+                    statusEl.style.color = '#ff0000';
+                    return;
+                }
+                
+                // Deteriorate next batch of pixels
+                const batchSize = 3;
+                for (let i = 0; i < batchSize && deterioratedCount < shuffledPixels.length; i++) {
+                    const pixel = shuffledPixels[deterioratedCount];
+                    pixel.classList.add('deteriorating');
+                    deterioratedCount++;
+                }
+            }, 100);
+            
+            // Store the interval
+            activeInfections.set(infectionKey, deteriorateInterval);
+        }
+    </script>
+</body>
+</html>
